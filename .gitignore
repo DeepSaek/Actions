@@ -1,0 +1,12 @@
+/openwrt/
+/imagebuilder/
+/.cache/
+/.tools/
+/output/
+/*.log
+.env
+.env.*
+*.pem
+key-build*
+!config/build.env
+!config/image.env

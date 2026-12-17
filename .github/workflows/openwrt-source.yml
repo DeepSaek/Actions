@@ -1,0 +1,155 @@
+name: OpenWrt 源码编译
+run-name: "官方 OpenWrt · 源码编译 #${{ github.run_number }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      clean_cache:
+        description: 跳过缓存，执行一次完整编译
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - config/build.env
+      - config/feeds.conf
+      - config/x86-64.config
+      - scripts/source-build.sh
+      - scripts/customize.sh
+      - scripts/install-dependencies.sh
+      - .github/workflows/openwrt-source.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: openwrt-source-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      TZ: Asia/Shanghai
+      CCACHE_DIR: ${{ github.workspace }}/openwrt/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}/openwrt
+      CCACHE_MAXSIZE: 1G
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: 检出配置
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: 释放编译空间
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h .
+
+      - name: 安装编译依赖
+        run: bash scripts/install-dependencies.sh
+
+      - name: 下载官方源码和固定的软件源
+        id: prepare
+        run: bash scripts/source-build.sh prepare
+
+      - name: 恢复构建目录
+        id: state
+        if: ${{ !inputs.clean_cache }}
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .cache/build.tar.zst
+          key: ${{ steps.prepare.outputs.prefix }}-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.prepare.outputs.prefix }}-state-
+
+      - name: 恢复源码下载缓存
+        id: downloads
+        if: ${{ !inputs.clean_cache }}
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: openwrt/dl
+          key: ${{ steps.prepare.outputs.prefix }}-downloads-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.prepare.outputs.prefix }}-downloads-
+
+      - name: 恢复编译器缓存
+        id: compiler
+        if: ${{ !inputs.clean_cache }}
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: openwrt/.ccache
+          key: ${{ steps.prepare.outputs.prefix }}-compiler-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.prepare.outputs.prefix }}-compiler-
+
+      - name: 应用编译配置
+        run: bash scripts/source-build.sh configure
+
+      - name: 增量编译
+        run: bash scripts/source-build.sh build
+
+      - name: 收集固件和独立 ImageBuilder
+        run: bash scripts/source-build.sh collect
+
+      - name: 打包构建状态
+        run: bash scripts/source-build.sh snapshot
+
+      - name: 保存构建目录
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .cache/build.tar.zst
+          key: ${{ steps.prepare.outputs.prefix }}-state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: 保存下载缓存
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: openwrt/dl
+          key: ${{ steps.prepare.outputs.prefix }}-downloads-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: 保存编译器缓存
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: openwrt/.ccache
+          key: ${{ steps.prepare.outputs.prefix }}-compiler-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: 上传固件
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: openwrt-${{ steps.prepare.outputs.version }}-source
+          path: output/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: 发布固件和快速组装基线
+        run: bash scripts/source-build.sh publish
+
+      - name: 上传编译日志
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: source-build-log
+          path: build.log
+          retention-days: 7
+
+      - name: 构建摘要
+        if: ${{ !cancelled() }}
+        env:
+          STATE_CACHE: ${{ steps.state.outputs.cache-matched-key }}
+          DOWNLOAD_CACHE: ${{ steps.downloads.outputs.cache-matched-key }}
+          COMPILER_CACHE: ${{ steps.compiler.outputs.cache-matched-key }}
+        run: |
+          {
+            echo '### 官方 OpenWrt 源码编译'
+            echo "- 构建目录缓存：${STATE_CACHE:-未命中}"
+            echo "- 下载缓存：${DOWNLOAD_CACHE:-未命中}"
+            echo "- 编译器缓存：${COMPILER_CACHE:-未命中}"
+            echo '- 默认配置和预置文件可通过「OpenWrt 快速组装」复用此次 ImageBuilder。'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if test -x openwrt/staging_dir/host/bin/ccache; then
+            openwrt/staging_dir/host/bin/ccache -s >> "$GITHUB_STEP_SUMMARY"
+          fi
