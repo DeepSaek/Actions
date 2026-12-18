@@ -11,7 +11,9 @@
 
 首次推送自动开始源码编译；首轮必须完成完整构建。此后更改对应文件会自动触发对应工作流，也可在 GitHub **Actions → 选择工作流 → Run workflow** 手动执行。没有每日自动重编译任务。
 
-源码构建完成后发布固件、独立 ImageBuilder 和配置到 [Releases](https://github.com/DeepSaek/Actions/releases)。快速组装使用此仓库自己的构建结果，检查编译配置指纹，保持内核与软件包一致。每次结果都有独立版本和 SHA256SUMS。
+源码构建完成后发布固件、独立 ImageBuilder 和配置到 [Releases](https://github.com/DeepSaek/Actions/releases)。快速组装使用此仓库自己的构建结果，检查编译配置指纹，保持内核与软件包一致。每次结果都有独立版本和 `checksums.sha256`，上游清单保存在 `upstream-checksums.sha256`。
+
+若固件已编译并上传、最后的发布步骤失败，在 **OpenWrt 补发固件** 工作流填写源码运行编号即可补发。该流程校验固件和编译输入，直接复用已有产物，无需重新编译。
 
 ## 后续修改位置
 

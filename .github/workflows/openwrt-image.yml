@@ -9,6 +9,7 @@ on:
       - files/**
       - config/image.env
       - scripts/assemble.sh
+      - scripts/release-assets.sh
       - .github/workflows/openwrt-image.yml
 
 permissions:

@@ -1,0 +1,45 @@
+name: OpenWrt 补发固件
+run-name: "补发固件 · 源码运行 ${{ inputs.source_run_id }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: 已成功编译并上传固件的源码运行编号
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: openwrt-publish-${{ inputs.source_run_id }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+    steps:
+      - name: 检出发布脚本
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 校验已有固件并发布
+        shell: bash
+        run: bash scripts/publish-existing.sh
+
+      - name: 上传规范命名的固件附件
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: openwrt-republished
+          path: output/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7

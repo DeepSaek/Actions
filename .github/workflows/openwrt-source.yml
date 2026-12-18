@@ -17,6 +17,7 @@ on:
       - scripts/source-build.sh
       - scripts/customize.sh
       - scripts/install-dependencies.sh
+      - scripts/release-assets.sh
       - .github/workflows/openwrt-source.yml
 
 permissions:

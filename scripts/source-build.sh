@@ -8,7 +8,7 @@ TARGET_DIR="bin/targets/$TARGET_BOARD/$TARGET_SUBTARGET"
 
 recipe_hash() {
   sha256sum config/build.env config/feeds.conf config/x86-64.config \
-    scripts/source-build.sh scripts/customize.sh | sha256sum | cut -d ' ' -f 1
+    scripts/customize.sh | sha256sum | cut -d ' ' -f 1
 }
 
 case "${1:-}" in
@@ -75,8 +75,7 @@ case "${1:-}" in
       echo "Recipe=${GITHUB_SHA:-local}"
       echo "Target=$TARGET_BOARD/$TARGET_SUBTARGET/$TARGET_PROFILE"
     } > output/build.txt
-    (cd output; find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\0' | sort -z | xargs -0 sha256sum > "$REPO_DIR/.cache/SHA256SUMS")
-    mv .cache/SHA256SUMS output/SHA256SUMS
+    bash scripts/release-assets.sh
     ;;
   snapshot)
     mkdir -p .cache
@@ -90,11 +89,16 @@ case "${1:-}" in
     du -h .cache/build.tar.zst
     ;;
   publish)
+    mkdir -p .cache
+    recipe_hash > output/recipe.hash
+    bash scripts/release-assets.sh
     tag="source-$OPENWRT_VERSION-$TARGET_BOARD-$TARGET_SUBTARGET-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
     cat > .cache/release.md <<EOF
 官方 OpenWrt $OPENWRT_VERSION，$TARGET_BOARD/$TARGET_SUBTARGET，源码提交 $OPENWRT_COMMIT。
 
-配置提交：${GITHUB_SHA:?}。固件、独立 ImageBuilder 和构建配置见附件；校验使用 SHA256SUMS。
+配置提交：${GITHUB_SHA:?}。固件、独立 ImageBuilder 和构建配置见附件；校验使用 checksums.sha256。
+
+编译记录：https://github.com/${GITHUB_REPOSITORY:?}/actions/runs/${SOURCE_RUN_ID:-$GITHUB_RUN_ID}
 EOF
     gh release create "$tag" output/* --target "$GITHUB_SHA" \
       --title "OpenWrt $OPENWRT_VERSION · 源码构建 $GITHUB_RUN_ID" \
